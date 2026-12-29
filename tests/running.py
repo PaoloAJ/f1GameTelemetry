@@ -38,6 +38,15 @@ def wait_until(check, seconds=15, what="condition"):
     raise AssertionError(f"timed out waiting for {what}")
 
 
+def send(port, moments, pause=0.002):
+    """Send packets as the game would."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        for moment in moments:
+            for data in moment:
+                s.sendto(data, ("127.0.0.1", port))
+            time.sleep(pause)
+
+
 class App:
     def __init__(self, log_dir, ports=None, script="server.py", args=(), env=None):
         self.udp, self.ws, self.http = ports or spare_ports()
@@ -71,11 +80,7 @@ class App:
         return self
 
     def send(self, moments, pause=0.002):
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            for moment in moments:
-                for data in moment:
-                    s.sendto(data, ("127.0.0.1", self.udp))
-                time.sleep(pause)
+        send(self.udp, moments, pause)
 
     def talk(self, *commands, until=lambda m: True, seconds=15):
         """Send dashboard commands, then return the first message that matches."""
