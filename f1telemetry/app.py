@@ -29,9 +29,9 @@ class App:
             self.recorder.start()
 
     def on_frame(self, frame):
-        self.state.apply(frame)
         if self.recorder:
-            self.recorder.submit(frame)
+            self.recorder.submit(frame)     # first, it matters more than the display
+        self.state.apply(frame)
 
     def on_command(self, command):
         if command.get("cmd") == "save" and self.recorder:

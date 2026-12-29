@@ -4,6 +4,7 @@ import socket
 import struct
 import threading
 import time
+import traceback
 from dataclasses import dataclass
 
 from . import packets
@@ -112,6 +113,7 @@ class Receiver(threading.Thread):
         super().__init__(daemon=True, name="receiver")
         self._builder = builder
         self._stopping = threading.Event()
+        self._errors = set()        # already printed
         self._socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._socket.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, BUFFER_BYTES)
@@ -123,11 +125,20 @@ class Receiver(threading.Thread):
             try:
                 data = self._socket.recv(2048)
             except socket.timeout:
-                self._builder.flush()   # nothing is coming to finish the last frame
+                self._try(self._builder.flush)  # nothing is coming to finish the last frame
                 continue
-            self._builder.feed(data, time.monotonic())
-        self._builder.flush()
+            self._try(self._builder.feed, data, time.monotonic())
+        self._try(self._builder.flush)
         self._socket.close()
+
+    def _try(self, action, *args):
+        """One bad packet must not end the thread, or the rest of the race is lost."""
+        try:
+            action(*args)
+        except Exception as e:
+            if repr(e) not in self._errors and len(self._errors) < 20:
+                self._errors.add(repr(e))
+                traceback.print_exc()
 
     def stop(self):
         self._stopping.set()

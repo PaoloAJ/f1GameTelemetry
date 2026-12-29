@@ -1,7 +1,8 @@
 import pytest
 
 import fake_game as game
-from f1telemetry.receiver import FrameBuilder
+from f1telemetry.receiver import FrameBuilder, Receiver
+from running import send, spare_ports, wait_until
 
 
 class Collected:
@@ -131,3 +132,23 @@ def test_wrong_udp_format_is_reported(got):
     assert got.frames == [] and got.builder.wrong_format == 2024
     got.feed(game.packet(game.LAP, frame=2))
     assert got.builder.wrong_format is None
+
+
+def test_receiver_carries_on_after_an_unexpected_error(capsys):
+    seen = []
+
+    def on_frame(frame):
+        seen.append(frame.frame_id)
+        if frame.frame_id in (3, 4):
+            raise ValueError("something we did not expect")
+    port = spare_ports()[0]
+    receiver = Receiver(FrameBuilder(on_frame), port)
+    receiver.start()
+    try:
+        send(port, list(game.drive(1))[:10])
+        wait_until(lambda: seen and seen[-1] == 9, 5, "the frames after the error")
+    finally:
+        receiver.stop()
+    assert seen == list(range(10))
+    # Said once, not for every frame.
+    assert capsys.readouterr().err.count("ValueError: something we did not expect") == 1
