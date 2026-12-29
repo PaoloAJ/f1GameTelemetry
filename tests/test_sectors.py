@@ -38,3 +38,27 @@ def test_reset_forgets_the_best_sectors():
     t.reset()
     lap(t, 1, s1=35000, s2=36000)
     assert lap(t, 2, last=110000)["lastLapSectorColors"] == ["purple"] * 3
+
+
+def test_flashback_over_the_line_forgets_the_undone_lap():
+    t = SectorTracker()
+    lap(t, 1, s1=30000, s2=31000)
+    first = lap(t, 2, last=92000)                       # sector 3: 31.0
+    lap(t, 2, last=92000, s1=29000, s2=30000)
+    assert lap(t, 3, last=87000)["lastLapSector3MS"] == 28000
+    # Back into lap 2: the dashboard shows lap 1 again.
+    undone = lap(t, 2, last=92000, s1=29000, s2=30000)
+    assert undone == first
+    done = lap(t, 3, last=88500)
+    assert done["lastLapSector3MS"] == 29500
+    assert done["lastLapSectorColors"] == ["purple"] * 3
+    assert done["sessionBestSectors"] == [29000, 30000, 29500]
+
+
+def test_flashback_into_the_first_lap_shows_no_finished_lap():
+    t = SectorTracker()
+    lap(t, 1, s1=30000, s2=31000)
+    lap(t, 2, last=92000)
+    undone = lap(t, 1, s1=30000, s2=31000)
+    assert undone["lastLapSectorColors"] == ["none"] * 3
+    assert undone["lastLapSector1MS"] == 0 and undone["sessionBestSectors"] == [0, 0, 0]
