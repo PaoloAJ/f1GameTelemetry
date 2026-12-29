@@ -19,7 +19,6 @@ import struct
 import subprocess
 import signal
 import time
-from http.server import SimpleHTTPRequestHandler
 from functools import partial
 import os
 import threading
@@ -510,11 +509,13 @@ async def broadcaster():
 # ---------------------------------------------------------------------------
 
 def serve_http():
+    from review_api import ReviewHandler
     static_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
-    handler = partial(SimpleHTTPRequestHandler, directory=static_dir)
+    handler = partial(ReviewHandler, directory=static_dir)
     ThreadingHTTPServer.allow_reuse_address = True
     httpd = ThreadingHTTPServer(("0.0.0.0", HTTP_PORT), handler)
     print(f"[http]  dashboard at http://localhost:{HTTP_PORT}")
+    print(f"[http]  lap review at http://localhost:{HTTP_PORT}/review.html")
     httpd.serve_forever()
 
 
