@@ -50,7 +50,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path not in ("/api/laps", "/api/lapdata"):
             return NotImplemented
         player = recordings.load_player(
-            recordings.resolve(query["file"][0], self.log_dir))
+            recordings.resolve(query["file"][0], self.log_dir), laps.COLUMNS)
         if path == "/api/laps":
             return laps.lap_summaries(player)
         return laps.lap_traces(player, int(query["lap"][0]))

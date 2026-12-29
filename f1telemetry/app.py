@@ -128,4 +128,6 @@ async def run(udp_port, ws_port, http_port, log_dir, record=True):
     finally:
         print("[init]  stopping")
         receiver.stop()
+        if app.frames.late_packets:
+            print(f"[udp]   {app.frames.late_packets:,} packets arrived too late to use")
         await app.finish()

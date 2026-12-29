@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pandas as pd
 import pyarrow as pa
+import pyarrow.parquet as pq
 
 from .columns import COLUMNS
 from .converter import saved_path
@@ -19,6 +20,10 @@ LOG_DIR = Path(__file__).resolve().parent.parent / "logs"
 
 # Only names like these are ever opened, so a request cannot reach other files.
 SAFE_NAME = re.compile(r"(saved|session)_[0-9_]+\.parquet|recording_[0-9_]+\.db")
+
+# Rows turned into Python values in one go. Nothing else can run meanwhile, so a big
+# number here makes the live dashboard stutter while a running race is opened.
+CHUNK = 2000
 
 _BOOLS = [name for name, kind in COLUMNS if kind == "bool"]
 
@@ -59,16 +64,15 @@ def resolve(name, log_dir):
     return path
 
 
-def load_player(path):
-    """The player's rows, in the order they were recorded."""
+def load_player(path, columns=None):
+    """The player's rows, in the order they were recorded. Pass `columns` to load
+    only those; any the file does not have are left out."""
     try:
-        if path.suffix != ".db":
-            rows = pd.read_parquet(path, filters=[("isPlayer", "==", True)])
-        else:
-            rows = _read_db(path)
+        read = _read_db if path.suffix == ".db" else _read_parquet
+        rows = read(path, columns)
     except (sqlite3.Error, FileNotFoundError) as e:
         if path.suffix == ".db" and saved_path(path).exists():
-            return load_player(saved_path(path))    # converted just now
+            return load_player(saved_path(path), columns)    # converted just now
         if not path.exists():
             raise FileNotFoundError(path.name) from e
         raise UnreadableRecording(path.name) from e
@@ -77,17 +81,25 @@ def load_player(path):
     return rows.sort_values("sessionTime", kind="stable").reset_index(drop=True)
 
 
-def _read_db(path):
+def _read_parquet(path, columns):
+    if columns:
+        present = pq.read_schema(path).names
+        columns = [c for c in columns if c in present]
+    return pd.read_parquet(path, columns=columns, filters=[("isPlayer", "==", True)])
+
+
+def _read_db(path, columns):
     if not path.exists():
         raise FileNotFoundError(path.name)
     db = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
     try:
-        rows = pd.read_sql_query(
-            "select * from frames where isPlayer = 1 order by rowid", db)
+        rows = pd.concat(pd.read_sql_query(
+            f"select {', '.join(columns or ['*'])} from frames where isPlayer = 1 order by rowid",
+            db, chunksize=CHUNK), ignore_index=True)
     except pd.errors.DatabaseError as e:
         raise sqlite3.DatabaseError(str(e)) from e
     finally:
         db.close()
-    for name in _BOOLS:     # SQLite stores these as 0 and 1
+    for name in rows.columns.intersection(_BOOLS):      # SQLite stores these as 0 and 1
         rows[name] = rows[name].map({0: False, 1: True})
     return rows
