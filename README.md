@@ -48,13 +48,15 @@ Pausing does not split a session. The dashboard shows `REC` while recording, and
 message in red if something goes wrong.
 
 While you drive, rows go into `logs/recording_<time>.db` about once a second. When
-the recording ends it becomes `logs/saved_<time>.parquet`. If the app or computer
-crashes, you lose about a second, and the rest is saved the next time you start the
-server.
+the recording ends it becomes `logs/saved_<time>.parquet`. If the app crashes, you
+lose about a second, and the rest is saved the next time you start the server. A power
+cut can lose more.
 
-Estimated size of an hour-long race with 22 cars at 60 Hz: about 1.3 GB while
-recording, then 300 to 700 MB once saved. Saved sessions are never deleted
-automatically.
+If the dashboard says it could not finish a recording, the file stays in `logs/` and is
+tried again at every start. If it keeps failing, move it out of `logs/`.
+
+An hour-long race with 22 cars should need up to about 500 MB while recording and
+250 MB once saved. This is an estimate. Saved sessions are never deleted automatically.
 
 ## Replay
 
@@ -66,8 +68,8 @@ Play a logged session back through the same dashboard:
 ```
 
 Open <http://localhost:8000>; a control bar appears with play/pause, a seek
-scrubber, and speed (0.25x–4x). Gauges, map, traces, and sector colors all
-replay exactly as they appeared live.
+scrubber, and speed (0.25x–4x). Gauges, map, traces, and sector colors replay as they
+appeared live. Rev lights, engine temperature and the gap ahead are not recorded.
 
 ## Lap review (saved-session analysis)
 
@@ -144,6 +146,7 @@ menus send nothing.
 | `f1telemetry/receiver.py` | receives packets and groups them into frames |
 | `f1telemetry/recorder.py` | records to SQLite, and decides when a recording starts and ends |
 | `f1telemetry/converter.py` | turns finished recordings into Parquet |
+| `f1telemetry/in_use.py` | stops two copies from using the same recording |
 | `f1telemetry/recordings.py` | lists and loads recordings |
 | `f1telemetry/columns.py` | the list of recorded columns |
 | `f1telemetry/analysis/` | lap times, sectors, lockups |
