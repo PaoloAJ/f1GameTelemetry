@@ -177,6 +177,20 @@ def test_leftover_recording_is_saved_on_next_start(tmp_path):
         assert not left.exists()
 
 
+def test_second_copy_leaves_the_first_ones_recording_alone(tmp_path):
+    drive = list(game.drive(3))
+    with App(tmp_path) as first:
+        first.send(drive[:200])
+        first.talk(until=lambda m: m["recording"] and m["recording"]["rows"] == 199 * 22)
+        with App(tmp_path) as second:       # on other ports, so nothing stops the first
+            time.sleep(1)
+            assert second.talk()["savedNotice"] is None
+            first.send(drive[200:])
+            first.talk(until=lambda m: m["recording"]["rows"] == 449 * 22)
+            notice = first.talk({"cmd": "save"}, until=lambda m: m["savedNotice"])["savedNotice"]
+    assert notice["rows"] == 449 * 22
+
+
 def test_damaged_file_gets_a_clear_answer(tmp_path):
     (tmp_path / "saved_1.parquet").write_bytes(b"damaged" * 100)
     with App(tmp_path) as app:
