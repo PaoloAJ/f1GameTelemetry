@@ -21,11 +21,23 @@ Requires `websockets` and `pandas`/`pyarrow` (`pip3 install websockets pandas py
 The server kills any previous instance holding its ports on startup, so you can
 just re-run it — no more "address already in use".
 
-## Logging (always on)
+## Logging & saving sessions (always on)
 
 Every run records the full session — all 22 cars, all telemetry, laps, and
-sectors — to `logs/session_<UTC timestamp>.parquet`. Disable with
-`LOG=0 python3 server.py` for a dashboard-only run.
+sectors — to a working file `logs/session_<UTC timestamp>.parquet`. Disable
+with `LOG=0 python3 server.py` for a dashboard-only run.
+
+A session is **finalized** (renamed to `logs/saved_<timestamp>.parquet`, and a
+fresh working session begins) in any of three ways:
+
+- **💾 Save Session button** on the dashboard (hidden during replay)
+- **Auto-detect**: after real telemetry has flowed, ~8 s of idle (you left the
+  track / exited to the menus) auto-saves the session
+- **Server shutdown** (Ctrl-C) finalizes whatever is in progress
+
+A toast on the dashboard confirms each save with the filename and row count.
+Finalizing also resets the purple/yellow session sector bests, so each saved
+session starts its color reference fresh.
 
 ## Replay
 
@@ -39,6 +51,23 @@ python3 replay.py logs/session_X.parquet   # a specific file
 Open <http://localhost:8000>; a control bar appears with play/pause, a seek
 scrubber, and speed (0.25x–4x). Gauges, map, traces, and sector colors all
 replay exactly as they appeared live.
+
+## Lap review (saved-session analysis)
+
+Open <http://localhost:8000/review.html> (linked from the dashboard header)
+while the server is running to browse saved sessions lap by lap:
+
+- **Lap table** — time, S1/S2/S3 (session bests in purple), lockup count, max
+  speed; incomplete laps shown dashed. Click a row to inspect that lap.
+- **Speed chart** and **throttle/brake chart** vs lap distance, with **red
+  shaded bands marking lockup zones** and a hover crosshair + tooltip
+  (distance, speed, inputs, lockup flag).
+- **Track map** — the lap's driven line with red markers at every lockup
+  location, plus a zone/frame count.
+- Deep-link a lap with `review.html?lap=N`.
+
+Data comes from `/api/sessions`, `/api/laps`, and `/api/lapdata` (served by
+[review_api.py](review_api.py) from the Parquet files in `logs/`).
 
 ## Sector colors (purple / green / yellow)
 
