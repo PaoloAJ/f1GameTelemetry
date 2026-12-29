@@ -5,6 +5,7 @@ import urllib.error
 import pytest
 
 import fake_game as game
+from f1telemetry import app as core
 from f1telemetry import recorder as rec
 from running import App, wait_until
 from test_converter import record
@@ -167,6 +168,21 @@ def test_dashboard_keeps_running_when_recording_fails(tmp_path):
             assert app.talk(until=lambda m: m["currentLapNum"] == 2)["connected"] is True
     finally:
         locked.chmod(0o700)
+
+
+def test_dashboard_error_does_not_stop_recording(tmp_path, monkeypatch):
+    app = core.App(tmp_path, record=True)
+
+    def broken(frame):
+        raise ValueError("cannot show this")
+    monkeypatch.setattr(app.state, "apply", broken)
+    app.start()
+    for frame in frames(game.drive(1)):
+        with pytest.raises(ValueError):
+            app.on_frame(frame)
+    app.recorder.close()
+    app.conversions.wait()
+    assert app.state.snapshot()["savedNotice"]["rows"] == 149 * 22
 
 
 def test_leftover_recording_is_saved_on_next_start(tmp_path):
