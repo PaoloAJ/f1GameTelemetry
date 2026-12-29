@@ -13,6 +13,7 @@ import uuid
 from datetime import datetime, timezone
 
 from .columns import COLUMNS, row
+from .in_use import InUse, Mark
 
 SAVE_SECONDS = 1.0          # rows wait at most this long in memory
 SAVE_ROWS = 600
@@ -33,10 +34,23 @@ class RecordingFile:
             now = datetime.now(timezone.utc)
             stamp = now.strftime("%Y%m%d_%H%M%S_%f")[:-3]
             self.path = folder / f"recording_{stamp}.db"
-            if not self.path.exists():
-                break
+            try:
+                self._mark = Mark(self.path)
+            except InUse:
+                pass
+            else:
+                if not self.path.exists():
+                    break
+                self._mark.remove()
             time.sleep(0.001)
         self.rows = 0
+        try:
+            self._create(frame, now)
+        except BaseException:
+            self._mark.remove()
+            raise
+
+    def _create(self, frame, now):
         self._db = sqlite3.connect(self.path)
         self._db.execute("pragma journal_mode = wal")
         self._db.execute("pragma synchronous = normal")
@@ -58,7 +72,10 @@ class RecordingFile:
         self.rows += len(rows)
 
     def close(self):
-        self._db.close()
+        try:
+            self._db.close()
+        finally:
+            self._mark.remove()
 
 
 class Recorder:

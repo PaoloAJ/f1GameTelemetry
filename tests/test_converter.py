@@ -10,9 +10,10 @@ import pytest
 
 import fake_game as game
 from f1telemetry import converter
+from f1telemetry import recorder as rec
 from f1telemetry.columns import COLUMNS
 from running import ROOT, wait_until
-from test_recorder import Session, meta, read
+from test_recorder import Session, frames, meta, read
 
 BOOLS = [name for name, kind in COLUMNS if kind == "bool"]
 
@@ -118,6 +119,52 @@ def test_recover_converts_leftovers(tmp_path):
     assert [reason for _, _, reason in r.saved] == ["recovered"] * 2
     assert not list(tmp_path.glob("*.db"))
     assert not old.exists() and new.exists()
+
+
+def start_recording(folder):
+    [frame] = frames([game.moment(1, 1, 7)])
+    file = rec.RecordingFile(folder, frame)
+    file.write([rec.row(frame, 0, 1.0)] * 50)
+    return file
+
+
+def test_recover_leaves_a_recording_in_use_alone(tmp_path):
+    file = start_recording(tmp_path)
+    r = Results()
+    r.queue.recover(tmp_path)
+    r.queue.wait()
+    assert r.saved == r.failed == [] and file.path.exists()
+    file.close()
+    r.queue.recover(tmp_path)
+    r.queue.wait()
+    assert [rows for _, rows, _ in r.saved] == [50]
+    assert [f.suffix for f in tmp_path.iterdir()] == [".parquet"]
+
+
+def test_recording_in_use_is_not_converted(tmp_path, monkeypatch):
+    monkeypatch.setattr(converter, "WAIT_SECONDS", 0.3)
+    file = start_recording(tmp_path)
+    with pytest.raises(Exception, match="still using"):
+        converter.convert(file.path)
+    assert file.path.exists() and not list(tmp_path.glob("saved_*"))
+    file.close()
+    assert converter.convert(file.path)
+
+
+def test_already_finished_by_another_copy_counts_as_saved(tmp_path):
+    db = record(tmp_path)
+    saved = converter.convert(db)
+    assert not db.exists()
+    r = Results()
+    r.queue.add(db, "recovered")
+    r.queue.wait()
+    assert r.saved == [(saved, 149 * 22, "recovered")] and r.failed == []
+
+
+def test_missing_recording_is_an_error(tmp_path):
+    with pytest.raises(Exception):
+        converter.convert(tmp_path / "recording_1.db")
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_recover_with_no_folder_yet(tmp_path):

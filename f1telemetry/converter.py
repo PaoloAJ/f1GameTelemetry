@@ -19,10 +19,12 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from .columns import COLUMNS
+from .in_use import InUse, Mark, is_in_use
 
 PROJECT = Path(__file__).resolve().parent.parent
 BATCH = 20_000              # rows in memory at once
 STALE_TMP_SECONDS = 3600
+WAIT_SECONDS = 60           # for another copy that is converting the same recording
 
 _TYPES = {"int": pa.int64(), "float": pa.float64(), "bool": pa.bool_()}
 
@@ -34,6 +36,27 @@ def saved_path(db):
 def convert(db):
     """Returns the finished file, or None if nothing was recorded. The .db is only
     removed once the new file is complete, and is left alone if anything fails."""
+    mark = _claim(db)
+    try:
+        if not db.exists() and saved_path(db).exists():
+            return saved_path(db)       # another copy got there first
+        return _convert(db)
+    finally:
+        mark.remove()
+
+
+def _claim(db):
+    end = time.monotonic() + WAIT_SECONDS
+    while True:
+        try:
+            return Mark(db)
+        except InUse:
+            if time.monotonic() >= end:
+                raise
+            time.sleep(0.1)
+
+
+def _convert(db):
     source = sqlite3.connect(f"{db.resolve().as_uri()}?mode=rw", uri=True)
     try:
         rows = 0
@@ -88,12 +111,16 @@ class ConversionQueue:
         self._queue.put((db, reason))
 
     def recover(self, folder):
-        """Queue recordings left over from a crash. Call before recording starts."""
+        """Queue recordings left over from a crash. Call before recording starts.
+        Another copy may be recording to the same folder; its file is not ours."""
         for tmp in folder.glob("saved_*.tmp"):
             if time.time() - tmp.stat().st_mtime > STALE_TMP_SECONDS:
                 tmp.unlink(missing_ok=True)
         for db in sorted(folder.glob("recording_*.db")):
-            self.add(db, "recovered")
+            if is_in_use(db):
+                print(f"[log]   {db.name} is in use by another copy, leaving it alone")
+            else:
+                self.add(db, "recovered")
 
     def wait(self):
         """Return once everything queued so far is done."""
