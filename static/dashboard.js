@@ -299,9 +299,11 @@ function drawTrace() {
 drawTrace();
 
 // ---- connection ---------------------------------------------------------
-function setStatus(live) {
-  $("dot").classList.toggle("live", live);
-  $("statusTxt").textContent = live ? "receiving telemetry" : "waiting for data…";
+function setStatus(live, problem) {
+  $("dot").classList.toggle("live", live && !problem);
+  $("dot").classList.toggle("bad", !!problem);
+  $("statusTxt").textContent =
+    problem || (live ? "receiving telemetry" : "waiting for data…");
 }
 
 let activeWS = null;
@@ -311,7 +313,7 @@ function connect() {
   activeWS = ws;
   ws.onmessage = (ev) => {
     const d = JSON.parse(ev.data);
-    setStatus(!!d.connected);
+    setStatus(!!d.connected, d.problem);
     render(d);
     handleReplay(d.replay);
     handleSavedNotice(d.savedNotice);

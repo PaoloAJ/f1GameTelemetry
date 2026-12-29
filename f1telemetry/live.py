@@ -47,6 +47,7 @@ class LiveState:
             "actualTyreCompound": 0, "visualTyreCompound": 0,
             "tyresAgeLaps": 0, "ersStoreEnergy": 0.0, "ersDeployMode": 0,
             "savedNotice": None,    # {file, rows, reason, at} after a save
+            "problem": None,        # why there is no data, if we know
             "replay": None,         # playback position, only during a replay
         }
 
@@ -58,6 +59,9 @@ class LiveState:
             if "currentLapNum" in car:
                 self._data.update(self._sectors.update(car) or {})
             self._updated = time.monotonic()
+
+    def apply(self, frame):
+        self.update(frame.player, frame.session)
 
     def set(self, **fields):
         with self._lock:
