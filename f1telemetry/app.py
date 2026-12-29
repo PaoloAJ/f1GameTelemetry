@@ -2,64 +2,31 @@
 
 import asyncio
 import signal
-import struct
 import threading
 import time
 
-from . import packets, web
-from .analysis.laps import compute_lockups
+from . import web
 from .live import LiveFeed, LiveState
-from .receiver import Receiver
+from .receiver import FORMAT, FrameBuilder, Receiver
 
 IDLE_SECONDS = 8            # no movement for this long ends a session
-
-
-class _Cars:
-    """Latest values for all 22 cars, which is what gets recorded."""
-
-    def __init__(self):
-        self.cars = [{} for _ in range(packets.NUM_CARS)]
-        self.session = {}
-        self.player_idx = 0
 
 
 class App:
     def __init__(self, log_dir, record):
         self.state = LiveState()
-        self.cars = _Cars()
+        self.frames = FrameBuilder(self.on_frame)
         self.logger = None
         self.logging = threading.Lock()     # packets and saves come from two threads
         if record:
             from logger import SessionLogger
             self.logger = SessionLogger(str(log_dir))
 
-    def on_packet(self, data, arrival):
-        try:
-            packet = packets.decode(data)
-        except struct.error:
-            return  # cut short
-        if packet is None or packet.header.player_idx >= packets.NUM_CARS:
-            return
-        player = self.cars.player_idx = packet.header.player_idx
-
-        if packet.cars:
-            for car, new in zip(self.cars.cars, packet.cars):
-                car.update(new)
-            self.state.update(packet.cars[player])
-        elif packet.player:
-            brake = self.cars.cars[player].get("brake", 0.0)
-            new = {**packet.player,
-                   "lockups": compute_lockups(packet.player["wheelSlipRatio"], brake)}
-            self.cars.cars[player].update(new)
-            self.state.update(new)
-        elif packet.session:
-            self.cars.session = packet.session
-            self.state.update({}, packet.session)
-
-        # The lap packet carries lap number and distance, so record on that one.
-        if packet.header.packet_id == packets.PID_LAP_DATA and self.logger:
+    def on_frame(self, frame):
+        self.state.apply(frame)
+        if self.logger:
             with self.logging:
-                self.logger.on_frame(self.cars)
+                self.logger.on_frame(frame)
 
     def save(self, reason):
         if not self.logger:
@@ -74,11 +41,14 @@ class App:
         if command.get("cmd") == "save":
             self.save("manual")
 
-    async def save_when_idle(self):
-        """Save once the car has been still for a while."""
+    async def watch(self):
+        """Report problems, and save once the car has been still for a while."""
         last, since, moved = None, time.monotonic(), False
         while True:
             await asyncio.sleep(0.25)
+            wrong = self.frames.wrong_format
+            self.state.set(problem=wrong and f"game is sending the {wrong} format, "
+                                             f"set UDP Format to {FORMAT}")
             distance = self.state.snapshot()["totalDistance"]
             if distance != last:
                 moved = last is not None
@@ -110,13 +80,13 @@ async def until_stopped(*jobs):
 
 async def run(udp_port, ws_port, http_port, log_dir, record=True):
     app = App(log_dir, record)
-    receiver = Receiver(udp_port, app.on_packet)
+    receiver = Receiver(app.frames, udp_port)
     web.serve(http_port, log_dir)
     receiver.start()
     print(f"[udp]   listening on port {udp_port}")
     try:
         await until_stopped(LiveFeed(app.state, ws_port, app.on_command).run(),
-                            app.save_when_idle())
+                            app.watch())
     finally:
         print("[init]  stopping")
         receiver.stop()

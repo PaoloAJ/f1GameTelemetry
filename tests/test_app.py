@@ -30,8 +30,8 @@ def driven(tmp_path_factory):
 
 
 def test_drive_reaches_the_dashboard(driven):
-    m = driven.talk(until=lambda m: m["currentLapNum"] == 3)
-    assert m["speed"] == 249 and m["connected"] is True
+    m = driven.talk(until=lambda m: m["totalDistance"] == 3143)
+    assert m["currentLapNum"] == 3 and m["speed"] == 249 and m["connected"] is True
     assert m["lastLapSector3MS"] == 31000
     assert m["lastLapSectorColors"] == ["yellow"] * 3
     assert m["trackId"] == 5
@@ -85,3 +85,12 @@ def test_replay_shows_the_saved_session(tmp_path):
         m = replay.talk({"cmd": "speed", "value": 4}, {"cmd": "play"},
                         until=lambda m: m["currentLapNum"] == 3)
         assert m["lastLapTimeMS"] == 92000
+
+
+def test_wrong_udp_format_is_explained_until_fixed(tmp_path):
+    with App(tmp_path) as app:
+        app.send([[game.packet(game.LAP, fmt=2024)]])
+        m = app.talk(until=lambda m: m["problem"])
+        assert m["problem"] == "game is sending the 2024 format, set UDP Format to 2025"
+        app.send(game.drive(1))
+        assert app.talk(until=lambda m: not m["problem"])["connected"] is True
