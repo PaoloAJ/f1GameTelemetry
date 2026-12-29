@@ -81,6 +81,22 @@ def test_failed_conversion_keeps_the_db(tmp_path):
     assert [f.name for f in tmp_path.iterdir()] == [db.name]
 
 
+def test_new_file_is_on_the_disk_before_the_recording_is_deleted(tmp_path, monkeypatch):
+    # Otherwise a power cut just after a save could lose both.
+    db = record(tmp_path)
+    steps = []
+    really = converter.flush_to_disk
+
+    def flush(path):
+        steps.append((path.name, sorted(f.suffix for f in tmp_path.iterdir())))
+        really(path)
+    monkeypatch.setattr(converter, "flush_to_disk", flush)
+    converter.convert(db)
+    file, folder = steps
+    assert file[0].endswith(".tmp") and ".db" in file[1] and ".parquet" not in file[1]
+    assert folder[0] == tmp_path.name and ".db" in folder[1] and ".parquet" in folder[1]
+
+
 def test_recording_with_no_rows_is_cleared_away(tmp_path):
     db = record(tmp_path)
     with sqlite3.connect(db) as c:
