@@ -317,6 +317,7 @@ function connect() {
     render(d);
     handleReplay(d.replay);
     handleSavedNotice(d.savedNotice);
+    showRecording(d.recording);
   };
   ws.onclose = () => {
     setStatus(false);
@@ -409,10 +410,25 @@ function showToast(text, auto) {
 function handleSavedNotice(notice) {
   if (!notice || !notice.at || notice.at === lastSavedAt) return;
   lastSavedAt = notice.at;   // only react to a new save event
-  const how = notice.reason === "auto" ? "Auto-saved" :
-              notice.reason === "shutdown" ? "Saved on exit" : "Saved";
+  const auto = notice.reason !== "manual";
+  const how = !auto ? "Saved" :
+              notice.reason === "recovered" ? "Recovered from last time" : "Auto-saved";
   showToast(`${how}: ${notice.file} (${notice.rows.toLocaleString()} rows)`,
-            notice.reason === "auto");
+            auto);
+}
+
+// ---- recording status ----------------------------------------------------
+function showRecording(rec) {
+  const el = $("recTxt");
+  const texts = {
+    recording: () => `● REC ${rec.rows.toLocaleString()} rows`,
+    saving: () => "saving…",
+    saved: () => "saved",
+    failed: () => "not recording",
+  };
+  el.textContent = !rec ? "" : rec.message || texts[rec.state]();
+  el.classList.toggle("bad", !!rec && (!!rec.message || rec.state === "failed"));
+  el.classList.toggle("on", !!rec && rec.state === "recording");
 }
 
 wireReplayControls();

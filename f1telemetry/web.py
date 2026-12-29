@@ -31,6 +31,8 @@ class Handler(SimpleHTTPRequestHandler):
             body = self._answer(url.path, parse_qs(url.query))
         except FileNotFoundError:
             return self.send_error(404, "session file not found")
+        except recordings.UnreadableRecording:
+            return self.send_error(422, "session file is damaged")
         except (KeyError, ValueError) as e:
             return self.send_error(400, str(e))
         if body is NotImplemented:

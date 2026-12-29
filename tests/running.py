@@ -47,7 +47,7 @@ class App:
             options += ["--udp-port", self.udp, "--log-dir", self.log_dir]
         self.out = open(self.log_dir / f"{script}-{time.monotonic_ns()}.log", "w+")
         self.process = subprocess.Popen(
-            [sys.executable, "-u", script, *map(str, [*args, *options])], cwd=ROOT,
+            [sys.executable, "-u", script, *map(str, [*options, *args])], cwd=ROOT,
             stdout=self.out, stderr=subprocess.STDOUT, env={**os.environ, **(env or {})})
 
     @property

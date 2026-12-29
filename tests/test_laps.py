@@ -69,3 +69,49 @@ def test_input_is_not_changed(driven):
 def test_lockup_needs_brake_and_slip():
     assert laps.compute_lockups([-0.4, -0.1, -0.21, 0.3], brake=0.8) == [True, False, True, False]
     assert laps.compute_lockups([-0.4] * 4, brake=0.0) == [False] * 4
+
+
+def with_frames(moments):
+    """Like player_rows, but with the game's frame numbers, as recorded now."""
+    moments = list(moments)
+    rows = player_rows(moments)
+    rows["frameId"] = [packets.decode_header(m[0]).frame for m in moments]
+    return rows
+
+
+def test_flashback_rows_are_dropped():
+    # Drive to frame 100, go back to frame 60, and drive on at a different speed.
+    rows = with_frames([*(game.moment(n, 1, n * 7, speed=200) for n in range(101)),
+                        *(game.moment(n, 1, n * 7, speed=250) for n in range(60, 150))])
+    kept = laps.drop_undone(rows)
+    assert list(kept["frameId"]) == list(range(150))
+    assert list(kept["speed"]) == [200] * 60 + [250] * 90
+    assert laps.lap_summaries(rows)[0]["frames"] == 150
+    assert len(laps.lap_traces(rows, 1)["dist"]) == 150
+
+
+def test_two_flashbacks_to_the_same_place():
+    rows = with_frames(game.moment(n, 1, n * 7) for n in
+                       [*range(50), *range(30, 50), *range(30, 60)])
+    assert list(laps.drop_undone(rows)["frameId"]) == list(range(60))
+
+
+def test_flashback_across_the_start_line():
+    # Lap 1 is finished in 92.0, then undone and finished again in 91.0.
+    def end_of_lap_1(first):
+        return [game.moment(n, 1, n * 7, sector1TimeMS=30000, sector2TimeMS=31000)
+                for n in range(first, 150)]
+
+    def lap_2(last_ms, count):
+        return [game.moment(150 + n, 2, n * 7, lastLapTimeMS=last_ms) for n in range(count)]
+
+    rows = with_frames([*end_of_lap_1(0), *lap_2(92000, 20), *end_of_lap_1(120), *lap_2(91000, 150)])
+    first, second = laps.lap_summaries(rows)
+    assert first["lapTimeMS"] == 91000 and first["sector3MS"] == 30000
+    assert (first["frames"], second["frames"]) == (150, 150)
+
+
+def test_rows_without_frame_numbers_are_all_kept(driven):
+    assert len(laps.drop_undone(driven)) == len(driven)
+    empty = driven.assign(frameId=None)
+    assert len(laps.drop_undone(empty)) == len(driven)

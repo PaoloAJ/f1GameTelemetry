@@ -48,6 +48,9 @@
     margin-left: auto; font-size: 12px; display: flex; align-items: center; gap: 6px;
     color: var(--dim);
   }
+  .rec { font-size: 12px; color: var(--dim); }
+  .rec.on { color: var(--txt); }
+  .rec.bad { color: var(--red); font-weight: 700; }
   .toast {
     position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
     background: var(--panel); border: 1px solid var(--green); color: var(--txt);
@@ -207,6 +210,7 @@
     <h1><span class="f1">F1 25</span> · TELEMETRY</h1>
     <button id="saveBtn" class="save-btn" title="Finalize and save this session">💾 Save Session</button>
     <a class="review-link" href="review.html">📊 Lap Review</a>
+    <span id="recTxt" class="rec"></span>
     <div class="status">
       <span class="dot" id="dot"></span>
       <span id="statusTxt">waiting for data…</span>
