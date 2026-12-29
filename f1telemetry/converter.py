@@ -89,9 +89,26 @@ def _write(source, expected, target):
         written = pq.read_metadata(tmp).num_rows
         if written != expected:
             raise RuntimeError(f"wrote {written} of {expected} rows")
+        flush_to_disk(tmp)
         os.replace(tmp, target)
+        flush_to_disk(target.parent)    # the new name, before the .db is deleted
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def flush_to_disk(path):
+    """Wait until a file, or a folder's list of files, would survive a power cut."""
+    if path.is_dir() and os.name == "nt":
+        return      # Windows cannot do this for a folder
+    fd = os.open(path, os.O_RDONLY if path.is_dir() else os.O_RDWR)
+    try:
+        try:
+            import fcntl
+            fcntl.fcntl(fd, fcntl.F_FULLFSYNC)      # a Mac's fsync stops at the drive's cache
+        except (ImportError, AttributeError, OSError):
+            os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 class ConversionQueue:
