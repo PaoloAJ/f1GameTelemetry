@@ -320,7 +320,8 @@ function connect() {
     showRecording(d.recording);
   };
   ws.onclose = () => {
-    setStatus(false);
+    setStatus(false, "not connected to the app, retrying…");
+    showRecording(null);         // unknown until it is back
     setTimeout(connect, 1500);   // auto-reconnect
   };
   ws.onerror = () => ws.close();
@@ -330,9 +331,9 @@ function connect() {
 let seeking = false;
 
 function sendCmd(cmd, value) {
-  if (activeWS && activeWS.readyState === WebSocket.OPEN) {
-    activeWS.send(JSON.stringify({ cmd, value }));
-  }
+  if (!activeWS || activeWS.readyState !== WebSocket.OPEN) return false;
+  activeWS.send(JSON.stringify({ cmd, value }));
+  return true;
 }
 
 function fmtClock(sec) {
@@ -390,7 +391,10 @@ let lastSavedAt = 0;
 
 function wireSaveButton() {
   $("saveBtn").addEventListener("click", () => {
-    sendCmd("save");
+    if (!sendCmd("save")) {
+      showToast("Not connected to the app, so nothing was saved yet.", true);
+      return;
+    }
     const b = $("saveBtn");
     b.disabled = true;
     b.textContent = "💾 Saving…";
