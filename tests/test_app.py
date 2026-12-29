@@ -1,9 +1,14 @@
 import signal
+import time
+import urllib.error
 
 import pytest
 
 import fake_game as game
-from running import App
+from f1telemetry import recorder as rec
+from running import App, wait_until
+from test_converter import record
+from test_recorder import frames
 
 # Every field the dashboard was sent before the code was split up.
 FIELDS = set("""
@@ -94,3 +99,105 @@ def test_wrong_udp_format_is_explained_until_fixed(tmp_path):
         assert m["problem"] == "game is sending the 2024 format, set UDP Format to 2025"
         app.send(game.drive(1))
         assert app.talk(until=lambda m: not m["problem"])["connected"] is True
+
+
+def sectors(lap):
+    return [lap["sector1MS"], lap["sector2MS"], lap["sector3MS"]]
+
+
+def test_drive_save_review_replay_agree(tmp_path):
+    with App(tmp_path) as app:
+        app.send(game.drive(3))
+        live = app.talk(until=lambda m: m["totalDistance"] == 3143)
+        file = app.talk({"cmd": "save"}, until=lambda m: m["savedNotice"])["savedNotice"]["file"]
+        reviewed = app.get(f"/api/laps?file={file}")
+    with App(tmp_path, script="replay.py", args=[tmp_path / file]) as app:
+        app.talk({"cmd": "speed", "value": 4})
+        replayed = app.talk(until=lambda m: m["totalDistance"] == 3143)
+    for shown in (live, replayed):
+        assert [shown[f"lastLapSector{n}MS"] for n in (1, 2, 3)] == sectors(reviewed[1])
+        assert shown["lastLapTimeMS"] == reviewed[1]["lapTimeMS"] == 92000
+
+
+def test_review_works_during_and_after_a_session(tmp_path):
+    with App(tmp_path) as app:
+        app.send(game.drive(3))
+        app.talk(until=lambda m: m["recording"] and m["recording"]["rows"] == 449 * 22)
+        [running] = app.get("/api/sessions")
+        assert running["file"].startswith("recording_") and running["saved"] is False
+        during = app.get(f"/api/laps?file={running['file']}")
+
+        app.talk({"cmd": "save"}, until=lambda m: m["savedNotice"])
+        [saved] = app.get("/api/sessions")
+        assert saved["file"].startswith("saved_") and saved["saved"] is True
+        # The page still has the old name open.
+        assert app.get(f"/api/laps?file={running['file']}") == during
+        assert [l["lapTimeMS"] for l in during] == [92000, 92000, None]
+
+
+def test_recording_status_is_shown(tmp_path):
+    with App(tmp_path) as app:
+        assert app.talk()["recording"] is None
+        app.send(game.drive(1))
+        m = app.talk(until=lambda m: m["recording"] and m["recording"]["rows"] == 149 * 22)
+        assert m["recording"]["state"] == "recording" and m["recording"]["message"] is None
+        m = app.talk({"cmd": "save"}, until=lambda m: m["recording"]["state"] == "saved")
+        assert m["savedNotice"]["file"] == m["recording"]["file"]
+
+
+def test_best_sectors_start_fresh_after_a_save(tmp_path):
+    with App(tmp_path) as app:
+        app.send(game.drive(2))
+        app.talk({"cmd": "save"}, until=lambda m: m["savedNotice"])
+        app.send(game.drive(2, uid=2))
+        m = app.talk(until=lambda m: m["totalDistance"] == 2093)
+        assert m["lastLapSectorColors"] == ["purple"] * 3
+
+
+def test_dashboard_keeps_running_when_recording_fails(tmp_path):
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0o500)
+    try:
+        with App(tmp_path, args=["--log-dir", locked]) as app:
+            app.send(game.drive(1))
+            m = app.talk(until=lambda m: m["recording"])
+            assert m["recording"]["state"] == "failed" and m["recording"]["message"]
+            app.send(game.drive(2, first_frame=200))
+            assert app.talk(until=lambda m: m["currentLapNum"] == 2)["connected"] is True
+    finally:
+        locked.chmod(0o700)
+
+
+def test_leftover_recording_is_saved_on_next_start(tmp_path):
+    left = record(tmp_path)
+    with App(tmp_path) as app:
+        notice = app.talk(until=lambda m: m["savedNotice"])["savedNotice"]
+        assert notice["reason"] == "recovered" and notice["rows"] == 149 * 22
+        assert not left.exists()
+
+
+def test_damaged_file_gets_a_clear_answer(tmp_path):
+    (tmp_path / "saved_1.parquet").write_bytes(b"damaged" * 100)
+    with App(tmp_path) as app:
+        with pytest.raises(urllib.error.HTTPError) as e:
+            app.get("/api/laps?file=saved_1.parquet")
+        assert e.value.code == 422
+        with pytest.raises(urllib.error.HTTPError) as e:
+            app.get("/api/laps?file=saved_2.parquet")
+        assert e.value.code == 404
+
+
+def test_second_ctrl_c_does_not_wait_for_a_long_save(tmp_path):
+    [frame] = frames([game.moment(1, 1, 7)])
+    file = rec.RecordingFile(tmp_path, frame)
+    file.write([rec.row(frame, i % 22, i / 1320) for i in range(400_000)])
+    file.close()
+    app = App(tmp_path).wait_ready()
+    app.process.send_signal(signal.SIGINT)
+    wait_until(lambda: "again" in app.output(), 5, "the offer to skip")
+    start = time.monotonic()
+    app.stop(signal.SIGINT)
+    assert time.monotonic() - start < 1.5
+    # The conversion is its own process, so it still finishes.
+    wait_until(lambda: list(tmp_path.glob("saved_*.parquet")), 15, "the conversion")

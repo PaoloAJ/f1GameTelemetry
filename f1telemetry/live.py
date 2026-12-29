@@ -47,6 +47,7 @@ class LiveState:
             "actualTyreCompound": 0, "visualTyreCompound": 0,
             "tyresAgeLaps": 0, "ersStoreEnergy": 0.0, "ersDeployMode": 0,
             "savedNotice": None,    # {file, rows, reason, at} after a save
+            "recording": None,      # {state, file, rows, message} once there is one
             "problem": None,        # why there is no data, if we know
             "replay": None,         # playback position, only during a replay
         }

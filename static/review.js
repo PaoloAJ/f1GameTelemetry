@@ -55,7 +55,16 @@ async function loadSessions() {
 
 async function loadLaps(file) {
   currentFile = file;
-  laps = await api(`/api/laps?file=${encodeURIComponent(file)}`);
+  try {
+    laps = await api(`/api/laps?file=${encodeURIComponent(file)}`);
+  } catch (e) {
+    // Do not leave the last session's laps on screen under this one's name.
+    laps = [];
+    renderLapTable(laps);
+    clearCharts();
+    $("sessionHint").textContent = "this session cannot be read";
+    return;
+  }
   $("sessionHint").textContent = `${laps.length} lap${laps.length === 1 ? "" : "s"}`;
   renderLapTable(laps);
   if (laps.length) {
@@ -262,6 +271,7 @@ function drawAll() {
 }
 
 function clearCharts() {
+  lapD = null;      // or moving the mouse over a chart would draw the old lap again
   for (const id of ["speedChart", "inputChart", "mapChart"]) {
     const cv = $(id);
     cv.getContext("2d").clearRect(0, 0, cv.width, cv.height);

@@ -4,6 +4,8 @@ Everything here takes a table of the player's rows in the order they were
 recorded, and never changes it.
 """
 
+import numpy as np
+
 # A wheel turning much slower than the car is moving, while braking, is locked.
 # Wheel slip goes negative under braking. This value is still a guess.
 LOCKUP_SLIP_THRESHOLD = -0.20
@@ -29,8 +31,20 @@ def _count_lockups(locked):
     return int((locked[1:] & ~locked[:-1]).sum() + int(locked[0]))
 
 
+def drop_undone(player):
+    """Leave out driving that was undone by a flashback. The game's frame number
+    goes back with the car, so a row was undone if a later row has the same or a
+    lower number. Files from older versions have no frame numbers."""
+    if "frameId" not in player or player["frameId"].isna().any() or len(player) < 2:
+        return player
+    ids = player["frameId"].to_numpy(dtype=float)
+    lowest_after = np.minimum.accumulate(ids[::-1])[::-1][1:]
+    return player[np.append(ids[:-1] < lowest_after, True)]
+
+
 def lap_summaries(player):
     """One entry per lap: times, lockups, top speed."""
+    player = drop_undone(player)
     out = []
     numbers = sorted(int(n) for n in player["currentLapNum"].dropna().unique() if n > 0)
     for n in numbers:
@@ -73,6 +87,7 @@ def _zones(dist, locked):
 
 def lap_traces(player, lap):
     """What the lap review charts draw for one lap, or None if it is not there."""
+    player = drop_undone(player)
     rows = player[player["currentLapNum"] == lap].sort_values("lapDistance")
     if rows.empty:
         return None

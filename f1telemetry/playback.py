@@ -6,16 +6,8 @@ import pandas as pd
 
 from . import recordings, web
 from .app import until_stopped
+from .columns import WHEEL_GROUPS, WHEELS
 from .live import LiveFeed, LiveState
-
-WHEELS = ("RL", "RR", "FL", "FR")
-# Recorded one column per wheel; the dashboard wants a list of four.
-WHEEL_GROUPS = {
-    "tyreSurfaceTemps": "tyreSurfTemp", "tyreInnerTemps": "tyreInnerTemp",
-    "tyrePressures": "tyrePressure", "brakeTemps": "brakeTemp",
-    "wheelSpeed": "wheelSpeed", "wheelSlipRatio": "wheelSlip", "lockups": "lockup",
-}
-
 
 def _plain(value):
     """A normal Python value the dashboard message can hold."""
@@ -25,7 +17,7 @@ def _plain(value):
 def row_to_values(row, fields):
     """One recorded row as dashboard values. Empty cells are left out."""
     values = {f: _plain(row[f]) for f in fields if f in row and pd.notna(row[f])}
-    for field, column in WHEEL_GROUPS.items():
+    for field, (column, _) in WHEEL_GROUPS.items():
         cells = [row.get(f"{column}_{w}") for w in WHEELS]
         values[field] = [_plain(c) if pd.notna(c) else 0 for c in cells]
     return values
@@ -80,7 +72,10 @@ class Playback:
 
 
 async def run(path, ws_port, http_port):
-    player = recordings.load_player(path)
+    try:
+        player = recordings.load_player(path)
+    except recordings.UnreadableRecording:
+        raise SystemExit(f"{path.name} is damaged and cannot be played") from None
     if player.empty:
         raise SystemExit(f"No rows for your car in {path}")
     state = LiveState()
