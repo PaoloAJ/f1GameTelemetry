@@ -111,3 +111,30 @@ def test_only_player_rows_are_read(tmp_path):
         took = time.perf_counter() - start
         assert rows["isPlayer"].all() and len(rows) == 18182
         assert took < 2, f"{path.suffix} took {took:.1f} seconds"
+
+
+def test_lap_review_loads_only_what_it_needs(tmp_path):
+    db = record(tmp_path, laps=2)
+    everything = recordings.load_player(db)
+    for path in (db, converter.convert(db)):
+        rows = recordings.load_player(path, laps.COLUMNS)
+        assert set(rows.columns) == set(laps.COLUMNS)
+        assert laps.lap_summaries(rows) == laps.lap_summaries(everything)
+        assert laps.lap_traces(rows, 2) == laps.lap_traces(everything, 2)
+
+
+def test_old_file_without_a_wanted_column_still_loads(tmp_path):
+    old = pd.read_parquet(converter.convert(record(tmp_path, laps=2)))[OLD_COLUMNS]
+    old.to_parquet(tmp_path / "saved_1.parquet")
+    rows = recordings.load_player(tmp_path / "saved_1.parquet", laps.COLUMNS)
+    assert "frameId" not in rows and len(laps.lap_summaries(rows)) == 2
+
+
+def test_race_where_your_car_never_moved(tmp_path):
+    # Only the other cars drove, for example after you retired.
+    moments = [[game.packet(game.LAP, frame=n, cars={5: {"totalDistance": n * 7.0}})]
+               for n in range(50)]
+    [(db, _)] = Session(tmp_path).drive(moments).close()
+    for path in (db, converter.convert(db)):
+        rows = recordings.load_player(path, laps.COLUMNS)
+        assert len(rows) == 0 and laps.lap_summaries(rows) == [] and laps.lap_traces(rows, 1) is None

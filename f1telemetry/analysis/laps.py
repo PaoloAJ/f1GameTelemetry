@@ -12,6 +12,13 @@ LOCKUP_SLIP_THRESHOLD = -0.20
 
 LOCKUP_COLS = ["lockup_RL", "lockup_RR", "lockup_FL", "lockup_FR"]
 
+# Everything this module reads, so callers can load just these.
+COLUMNS = [
+    "sessionTime", "frameId", "currentLapNum", "lapDistance", "currentLapInvalid",
+    "lastLapTimeMS", "sector1TimeMS", "sector2TimeMS", "speed", "throttle", "brake",
+    "worldPositionX", "worldPositionZ", *LOCKUP_COLS,
+]
+
 
 def compute_lockups(slip_ratio, brake):
     """One True or False per wheel."""
