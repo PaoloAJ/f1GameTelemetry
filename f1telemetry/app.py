@@ -18,7 +18,7 @@ class App:
         self.frames = FrameBuilder(self.on_frame)
         self.log_dir = log_dir
         self.recorder = None
-        self._problem = None        # a file that could not be finished
+        self._unfinished = []       # files that could not be finished
         if record:
             self.conversions = ConversionQueue(self.on_saved, self.on_not_saved)
             self.recorder = Recorder(log_dir, self.on_status, self.on_closed)
@@ -40,7 +40,7 @@ class App:
     # -- a recording's life: status updates, closed, then saved --------------
 
     def on_status(self, status):
-        self.state.set(recording={**status, "message": status["message"] or self._problem})
+        self.state.set(recording=status)
 
     def on_closed(self, path, reason):
         print(f"[log]   recording ended ({reason}), saving {path.name}")
@@ -51,21 +51,22 @@ class App:
         print(f"[log]   saved {path.name} ({rows:,} rows)")
         self.state.set(savedNotice={"file": path.name, "rows": rows, "reason": reason,
                                     "at": time.time()})
-        self._finish("saved", path, rows)
+        self._finish({"state": "saved", "file": path.name, "rows": rows, "message": None})
 
     def on_not_saved(self, path, error):
+        """Shown next to the recording status, so it cannot hide a running recording."""
         print(f"[log]   could not finish {path.name}: {error}")
-        self._problem = f"could not finish {path.name}, it will be tried again next start"
-        self._finish("failed", path, 0)
+        self._unfinished.append(path.name)
+        more = len(self._unfinished) - 1
+        self.state.set(unfinished=f"could not finish {self._unfinished[0]}"
+                                  + (f" and {more} more" if more else "")
+                                  + ", will try again next start")
+        self._finish(None)
 
-    def _finish(self, state, path, rows):
+    def _finish(self, status):
         now = self.state.snapshot()["recording"]
-        if now and now["state"] in ("recording", "failed"):
-            state, name, rows = now["state"], now["file"], now["rows"]   # already on the next one
-        else:
-            name = path.name
-        self.state.set(recording={"state": state, "file": name, "rows": rows,
-                                  "message": self._problem or (now and now["message"])})
+        if not now or now["state"] not in ("recording", "failed"):  # not on the next one yet
+            self.state.set(recording=status)
 
     async def watch(self):
         """Tell the dashboard if the game is sending something we cannot use."""

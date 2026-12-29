@@ -318,6 +318,7 @@ function connect() {
     handleReplay(d.replay);
     handleSavedNotice(d.savedNotice);
     showRecording(d.recording);
+    $("unfinishedTxt").textContent = d.unfinished || "";
   };
   ws.onclose = () => {
     setStatus(false, "not connected to the app, retrying…");
