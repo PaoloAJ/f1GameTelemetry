@@ -177,6 +177,18 @@ def test_leftover_recording_is_saved_on_next_start(tmp_path):
         assert not left.exists()
 
 
+def test_old_damaged_recording_does_not_hide_the_new_one(tmp_path):
+    (tmp_path / "recording_1.db").write_bytes(b"not a database" * 100)
+    with App(tmp_path) as app:
+        m = app.talk(until=lambda m: m["unfinished"])
+        assert "recording_1.db" in m["unfinished"] and m["recording"] is None
+        app.send(game.drive(1))
+        m = app.talk(until=lambda m: m["recording"] and m["recording"]["rows"] == 149 * 22)
+        assert m["recording"]["state"] == "recording" and m["recording"]["message"] is None
+        m = app.talk({"cmd": "save"}, until=lambda m: m["recording"]["state"] == "saved")
+        assert m["recording"]["message"] is None and "recording_1.db" in m["unfinished"]
+
+
 def test_second_copy_leaves_the_first_ones_recording_alone(tmp_path):
     drive = list(game.drive(3))
     with App(tmp_path) as first:
