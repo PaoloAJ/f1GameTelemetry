@@ -55,9 +55,14 @@ async function loadSessions() {
 
 async function loadLaps(file) {
   currentFile = file;
+  selectedLap = null;
+  $("sessionHint").textContent = "loading…";
+  let answer = null;
   try {
-    laps = await api(`/api/laps?file=${encodeURIComponent(file)}`);
-  } catch (e) {
+    answer = await api(`/api/laps?file=${encodeURIComponent(file)}`);
+  } catch (e) { /* handled below */ }
+  if (file !== currentFile) return;     // another session was picked while waiting
+  if (!answer) {
     // Do not leave the last session's laps on screen under this one's name.
     laps = [];
     renderLapTable(laps);
@@ -65,6 +70,7 @@ async function loadLaps(file) {
     $("sessionHint").textContent = "this session cannot be read";
     return;
   }
+  laps = answer;
   $("sessionHint").textContent = `${laps.length} lap${laps.length === 1 ? "" : "s"}`;
   renderLapTable(laps);
   if (laps.length) {
@@ -87,8 +93,15 @@ async function selectLap(n) {
   selectedLap = n;
   [...$("lapRows").children].forEach((tr) =>
     tr.classList.toggle("sel", Number(tr.dataset.lap) === n));
-  lapD = await api(`/api/lapdata?file=${encodeURIComponent(currentFile)}&lap=${n}`);
-  drawAll();
+  const file = currentFile;
+  let answer = null;
+  try {
+    answer = await api(`/api/lapdata?file=${encodeURIComponent(file)}&lap=${n}`);
+  } catch (e) { /* handled below */ }
+  if (file !== currentFile || n !== selectedLap) return;    // something else was picked
+  lapD = answer;
+  if (lapD) drawAll();
+  else clearCharts();       // the lap is gone, for example undone by a flashback
 }
 
 // ---- lap table -----------------------------------------------------------
@@ -277,6 +290,7 @@ function clearCharts() {
     cv.getContext("2d").clearRect(0, 0, cv.width, cv.height);
   }
   $("lockupCount").textContent = "";
+  $("speedTitle").textContent = "Speed — km/h";
 }
 
 // ---- hover: crosshair + tooltip on the distance charts -------------------
