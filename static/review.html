@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>F1 25 · Lap Review</title>
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --panel: #15151c;
+    --panel2: #1d1d27;
+    --line: #2a2a38;
+    --txt: #e8e8ee;
+    --dim: #8a8a9a;
+    --red: #e10600;
+    --green: #00d26a;
+    --yellow: #ffd200;
+    --blue: #2ea3ff;
+    --purple: #b54bff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--txt);
+    font-family: "SF Mono", "Roboto Mono", Menlo, monospace;
+    padding: 14px; min-height: 100vh;
+  }
+  header { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+  h1 { font-size: 18px; letter-spacing: 2px; font-weight: 700; }
+  h1 .f1 { color: var(--red); }
+  .backlink {
+    margin-left: auto; color: var(--dim); font-size: 12px; text-decoration: none;
+    border: 1px solid var(--line); border-radius: 7px; padding: 7px 12px;
+  }
+  .backlink:hover { color: var(--txt); border-color: var(--dim); }
+
+  /* controls row */
+  .controls {
+    display: flex; align-items: center; gap: 10px; margin-bottom: 12px;
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 14px;
+  }
+  .controls label { font-size: 11px; color: var(--dim); letter-spacing: 1px; text-transform: uppercase; }
+  select {
+    background: var(--panel2); color: var(--txt); border: 1px solid var(--line);
+    border-radius: 6px; padding: 7px 10px; font-family: inherit; font-size: 12px;
+    min-width: 280px;
+  }
+  .controls .hint { font-size: 11px; color: var(--dim); margin-left: auto; }
+
+  .layout { display: grid; grid-template-columns: 380px 1fr; gap: 12px; }
+  @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+
+  .panel {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 14px;
+  }
+  .panel h2 {
+    font-size: 11px; letter-spacing: 1.5px; color: var(--dim);
+    text-transform: uppercase; margin-bottom: 10px; font-weight: 600;
+  }
+
+  /* lap table */
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th {
+    text-align: right; color: var(--dim); font-weight: 600; font-size: 10px;
+    letter-spacing: 1px; text-transform: uppercase; padding: 4px 6px;
+    border-bottom: 1px solid var(--line);
+  }
+  th:first-child, td:first-child { text-align: left; }
+  td {
+    text-align: right; padding: 6px; font-variant-numeric: tabular-nums;
+    border-bottom: 1px solid var(--line); cursor: pointer;
+  }
+  tr:hover td { background: var(--panel2); }
+  tr.sel td { background: var(--panel2); box-shadow: inset 3px 0 0 var(--blue); }
+  td.best { color: var(--purple); font-weight: 700; }
+  td.lockups-yes { color: var(--red); font-weight: 700; }
+  td.na { color: var(--dim); }
+  .invalid-tag { color: var(--red); font-size: 9px; letter-spacing: 1px; }
+
+  /* charts */
+  .chartwrap { position: relative; margin-bottom: 14px; }
+  .chartwrap:last-child { margin-bottom: 0; }
+  canvas { width: 100%; display: block; background: var(--panel2); border-radius: 8px; }
+  .charthead { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+  .charthead h2 { margin: 0; }
+  .legend { display: flex; gap: 14px; margin-left: auto; font-size: 11px; color: var(--dim); }
+  .legend i { display: inline-block; width: 16px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+  .lockup-key { font-size: 11px; color: var(--dim); }
+  .lockup-key b { color: var(--red); }
+
+  /* tooltip */
+  .tip {
+    position: absolute; pointer-events: none; display: none; z-index: 20;
+    background: var(--bg); border: 1px solid var(--line); border-radius: 7px;
+    padding: 8px 10px; font-size: 11px; line-height: 1.6; white-space: nowrap;
+    box-shadow: 0 6px 20px rgba(0,0,0,.5);
+  }
+  .tip b { font-variant-numeric: tabular-nums; }
+  .tip .lk { color: var(--red); font-weight: 700; }
+
+  .empty { color: var(--dim); font-size: 13px; padding: 30px 0; text-align: center; }
+</style>
+</head>
+<body>
+  <header>
+    <h1><span class="f1">F1 25</span> · LAP REVIEW</h1>
+    <a class="backlink" href="index.html">← live dashboard</a>
+  </header>
+
+  <div class="controls">
+    <label for="sessionSel">Session</label>
+    <select id="sessionSel"></select>
+    <span class="hint" id="sessionHint"></span>
+  </div>
+
+  <div class="layout">
+    <!-- LAP TABLE -->
+    <div class="panel">
+      <h2>Laps</h2>
+      <table id="lapTable">
+        <thead>
+          <tr><th>Lap</th><th>Time</th><th>S1</th><th>S2</th><th>S3</th><th>Lockups</th><th>Max</th></tr>
+        </thead>
+        <tbody id="lapRows"></tbody>
+      </table>
+      <div class="empty" id="lapEmpty" style="display:none">no laps in this session</div>
+    </div>
+
+    <!-- CHARTS -->
+    <div class="panel">
+      <div class="chartwrap">
+        <div class="charthead">
+          <h2 id="speedTitle">Speed — km/h</h2>
+          <span class="lockup-key">shaded band = <b>lockup zone</b></span>
+        </div>
+        <canvas id="speedChart" width="1100" height="230"></canvas>
+        <div class="tip" id="tipSpeed"></div>
+      </div>
+
+      <div class="chartwrap">
+        <div class="charthead">
+          <h2>Throttle · Brake — %</h2>
+          <div class="legend">
+            <span><i style="background:var(--green)"></i>throttle</span>
+            <span><i style="background:var(--red)"></i>brake</span>
+          </div>
+        </div>
+        <canvas id="inputChart" width="1100" height="200"></canvas>
+        <div class="tip" id="tipInput"></div>
+      </div>
+
+      <div class="chartwrap">
+        <div class="charthead">
+          <h2>Track Map — lockup locations</h2>
+          <span class="lockup-key" id="lockupCount"></span>
+        </div>
+        <canvas id="mapChart" width="1100" height="330"></canvas>
+      </div>
+    </div>
+  </div>
+
+<script src="review.js"></script>
+</body>
+</html>
