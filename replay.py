@@ -47,7 +47,13 @@ WHEEL_GROUPS = {
 
 def latest_session():
     log_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
-    files = sorted(glob.glob(os.path.join(log_dir, "session_*.parquet")))
+    # Saved (finalized) sessions are named saved_*; an in-progress one is
+    # session_*. Prefer the newest file of either kind, sorted by timestamp.
+    files = sorted(
+        glob.glob(os.path.join(log_dir, "saved_*.parquet"))
+        + glob.glob(os.path.join(log_dir, "session_*.parquet")),
+        key=os.path.getmtime,
+    )
     if not files:
         sys.exit("No session logs found in logs/. Drive a session first.")
     return files[-1]

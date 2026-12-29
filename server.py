@@ -230,6 +230,7 @@ class State:
             "lastLapSector1MS": 0, "lastLapSector2MS": 0, "lastLapSector3MS": 0,
             "lastLapSectorColors": ["none", "none", "none"],
             "sessionBestSectors": [0, 0, 0],
+            "savedNotice": None,   # {file, rows, reason, at} after a save
             "deltaToCarInFrontMS": 0, "deltaToRaceLeaderMS": 0,
             "lapDistance": 0.0, "totalDistance": 0.0,
             "carPosition": 0, "currentLapNum": 0, "pitStatus": 0,
@@ -274,6 +275,23 @@ clients = set()
 
 # Set by main() — a callable(frame_dict) the logger registers, or None.
 log_frame = None
+# Set by main() — the SessionLogger instance, or None if logging is disabled.
+session_logger = None
+
+
+def save_current_session(reason):
+    """Finalize the in-progress session log (manual button or auto-detected
+    end). Publishes a short-lived confirmation the dashboard can show, and
+    resets per-session sector bests so purple/yellow restart next session."""
+    if session_logger is None:
+        return
+    result = session_logger.finalize_session(reason=reason)
+    if result:
+        state.data["savedNotice"] = {
+            "file": result["file"], "rows": result["rows"],
+            "reason": reason, "at": time.time(),
+        }
+        reset_sector_state()
 
 
 # ---------------------------------------------------------------------------
@@ -434,26 +452,45 @@ async def ws_handler(websocket):
     clients.add(websocket)
     print(f"[ws]    client connected ({len(clients)} total)")
     try:
-        await websocket.wait_closed()
+        # Read control commands from the dashboard (e.g. the Save button).
+        async for message in websocket:
+            try:
+                cmd = json.loads(message)
+            except (ValueError, TypeError):
+                continue
+            if cmd.get("cmd") == "save":
+                save_current_session(reason="manual")
     finally:
         clients.discard(websocket)
         print(f"[ws]    client disconnected ({len(clients)} total)")
 
 
 async def broadcaster():
-    """Push the latest state to all clients ~30x/sec."""
+    """Push the latest state to all clients ~30x/sec, and auto-save a session
+    when a time trial ends (telemetry goes idle after real activity)."""
     last_seen_dist = None
     stale_count = 0
+    had_activity = False        # did this session ever receive live telemetry?
+    autosaved = False           # already auto-saved for the current idle stretch?
+    IDLE_TICKS = 30 * 8         # ~8s of no movement/data => session ended
+
     while True:
         await asyncio.sleep(1 / 30)
-        # Mark disconnected if no fresh data has arrived for a while.
         d = state.data["totalDistance"]
         if d == last_seen_dist:
             stale_count += 1
             if stale_count > 60:  # ~2s of no movement-or-data
                 state.data["connected"] = False
+            # Auto-save once: we had real telemetry, then it went idle long
+            # enough to mean the player left the track / exited to menus.
+            if had_activity and not autosaved and stale_count > IDLE_TICKS:
+                save_current_session(reason="auto")
+                autosaved = True
+                had_activity = False  # fresh session started inside the logger
         else:
             stale_count = 0
+            had_activity = True
+            autosaved = False         # movement resumed; arm auto-save again
         last_seen_dist = d
 
         if not clients:
@@ -527,9 +564,8 @@ def kill_previous_instance():
 # ---------------------------------------------------------------------------
 
 async def main():
-    global log_frame
+    global log_frame, session_logger
     # Logging is on by default; disable with LOG=0 for a dashboard-only run.
-    session_logger = None
     if os.environ.get("LOG", "1") != "0":
         from logger import SessionLogger
         session_logger = SessionLogger()

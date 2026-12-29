@@ -63,16 +63,24 @@ class SessionLogger:
         self.out_dir = os.path.join(
             os.path.dirname(os.path.abspath(__file__)), out_dir)
         os.makedirs(self.out_dir, exist_ok=True)
-        ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-        self.path = os.path.join(self.out_dir, f"session_{ts}.parquet")
-        self.buffer = []
         self.flush_every = flush_every      # flush after this many frames
         self.min_move = min_move            # skip a car if it hasn't moved (m)
+        self._begin_session()
+
+    def _begin_session(self):
+        """Start a fresh working session file. A session runs until it is
+        finalized (saved) — manually or by auto-detected end — at which point a
+        new one begins. The working file is named session_<ts>.parquet; on
+        finalize it is renamed to saved_<ts>.parquet."""
+        # Include milliseconds so two sessions in the same second don't collide.
+        ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")[:-3]
+        self.path = os.path.join(self.out_dir, f"session_{ts}.parquet")
+        self.buffer = []
         self._last_dist = {}                # carIndex -> last logged totalDistance
         self._wrote_header = False
         self.rows_written = 0
         self.start = time.time()
-        print(f"[log]   logging to {self.path}")
+        print(f"[log]   new session -> {os.path.basename(self.path)}")
 
     def on_frame(self, allcars):
         """Append one row per car that has moved since its last logged frame."""
@@ -124,9 +132,26 @@ class SessionLogger:
         self._wrote_header = True
         self.buffer.clear()
 
-    def close(self):
+    def finalize_session(self, reason="manual"):
+        """Save the current session: flush, rename to saved_<ts>.parquet, and
+        start a fresh working session. Returns a dict describing the result
+        (for the dashboard to confirm), or None if there was nothing to save."""
         self.flush()
-        if self.rows_written:
-            print(f"[log]   wrote {self.rows_written} rows to {self.path}")
-        else:
-            print("[log]   no telemetry captured (were you on track?)")
+        if not self.rows_written or not os.path.exists(self.path):
+            print(f"[log]   nothing to save ({reason}) — no telemetry captured")
+            return None
+
+        saved_path = os.path.join(
+            self.out_dir, "saved_" + os.path.basename(self.path).split("session_", 1)[-1])
+        os.replace(self.path, saved_path)
+        rows = self.rows_written
+        print(f"[log]   session saved ({reason}): "
+              f"{rows} rows -> {os.path.basename(saved_path)}")
+
+        result = {"file": os.path.basename(saved_path), "rows": rows, "reason": reason}
+        self._begin_session()   # next time trial is a separate session
+        return result
+
+    def close(self):
+        # On shutdown, finalize whatever is in progress so it isn't lost.
+        return self.finalize_session(reason="shutdown")

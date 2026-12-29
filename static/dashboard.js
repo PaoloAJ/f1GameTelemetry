@@ -314,6 +314,7 @@ function connect() {
     setStatus(!!d.connected);
     render(d);
     handleReplay(d.replay);
+    handleSavedNotice(d.savedNotice);
   };
   ws.onclose = () => {
     setStatus(false);
@@ -339,8 +340,14 @@ function fmtClock(sec) {
 
 function handleReplay(r) {
   const bar = $("replayBar");
-  if (!r) { bar.style.display = "none"; return; }   // live mode
+  const saveBtn = $("saveBtn");
+  if (!r) {                                          // live mode
+    bar.style.display = "none";
+    if (saveBtn) saveBtn.style.display = "";
+    return;
+  }
   bar.style.display = "flex";
+  if (saveBtn) saveBtn.style.display = "none";       // no saving during replay
   $("statusTxt").textContent = "replay";
 
   $("rwPlay").textContent = r.playing ? "⏸" : "▶";
@@ -375,5 +382,37 @@ function wireReplayControls() {
   });
 }
 
+// ---- save session -------------------------------------------------------
+let lastSavedAt = 0;
+
+function wireSaveButton() {
+  $("saveBtn").addEventListener("click", () => {
+    sendCmd("save");
+    const b = $("saveBtn");
+    b.disabled = true;
+    b.textContent = "💾 Saving…";
+    setTimeout(() => { b.disabled = false; b.textContent = "💾 Save Session"; }, 1500);
+  });
+}
+
+function showToast(text, auto) {
+  const t = $("savedToast");
+  t.textContent = text;
+  t.classList.toggle("auto", !!auto);
+  t.style.display = "block";
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => { t.style.display = "none"; }, 4000);
+}
+
+function handleSavedNotice(notice) {
+  if (!notice || !notice.at || notice.at === lastSavedAt) return;
+  lastSavedAt = notice.at;   // only react to a new save event
+  const how = notice.reason === "auto" ? "Auto-saved" :
+              notice.reason === "shutdown" ? "Saved on exit" : "Saved";
+  showToast(`${how}: ${notice.file} (${notice.rows.toLocaleString()} rows)`,
+            notice.reason === "auto");
+}
+
 wireReplayControls();
+wireSaveButton();
 connect();
