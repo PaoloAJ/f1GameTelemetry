@@ -1,51 +1,68 @@
 # F1 25 Telemetry Dashboard
 
-A live web dashboard for EA SPORTS F1 25 UDP telemetry.
-Python receives UDP from the game, decodes it, and streams JSON to a browser
-over a WebSocket. Built per [SKILL.md](SKILL.md).
+A live web dashboard, session recorder and lap review for EA SPORTS F1 25.
+Python receives the game's UDP telemetry, shows it live in a browser, and records
+every session so you can go back over it lap by lap.
 
 ```
-F1 25 (PC) --UDP 20777--> server.py --WebSocket 8765--> browser dashboard
+F1 25 --UDP 20777--> server.py --+--> live dashboard (WebSocket 8765)
+                                 +--> recording --> lap review and replay
+```
+
+The design and roadmap are in
+[docs/design](docs/design/2026-12-29-architecture-and-roadmap.md).
+
+## Install
+
+Needs Python 3.10 or newer.
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
 ```
 
 ## Run
 
 ```bash
-python3 server.py
+.venv/bin/python server.py
 ```
 
 Then open <http://localhost:8000> in a browser.
 
-Requires `websockets` and `pandas`/`pyarrow` (`pip3 install websockets pandas pyarrow`).
+If a copy is already running, the new one stops it, lets it save, and takes over. If
+another program is using one of the ports, it tells you which one.
 
-The server kills any previous instance holding its ports on startup, so you can
-just re-run it — no more "address already in use".
+## Recording
 
-## Logging & saving sessions (always on)
+Every run records all 22 cars. Use `LOG=0 .venv/bin/python server.py` for the
+dashboard only.
 
-Every run records the full session — all 22 cars, all telemetry, laps, and
-sectors — to a working file `logs/session_<UTC timestamp>.parquet`. Disable
-with `LOG=0 python3 server.py` for a dashboard-only run.
+A recording starts when a car moves, and ends when:
 
-A session is **finalized** (renamed to `logs/saved_<timestamp>.parquet`, and a
-fresh working session begins) in any of three ways:
+- a new session starts, or you restart the current one
+- you press **Save Session** (driving on starts another)
+- no car has moved for 10 minutes
+- you stop the server
 
-- **💾 Save Session button** on the dashboard (hidden during replay)
-- **Auto-detect**: after real telemetry has flowed, ~8 s of idle (you left the
-  track / exited to the menus) auto-saves the session
-- **Server shutdown** (Ctrl-C) finalizes whatever is in progress
+Pausing does not split a session. The dashboard shows `REC` while recording, and a
+message in red if something goes wrong.
 
-A toast on the dashboard confirms each save with the filename and row count.
-Finalizing also resets the purple/yellow session sector bests, so each saved
-session starts its color reference fresh.
+While you drive, rows go into `logs/recording_<time>.db` about once a second. When
+the recording ends it becomes `logs/saved_<time>.parquet`. If the app or computer
+crashes, you lose about a second, and the rest is saved the next time you start the
+server.
+
+Estimated size of an hour-long race with 22 cars at 60 Hz: about 1.3 GB while
+recording, then 300 to 700 MB once saved. Saved sessions are never deleted
+automatically.
 
 ## Replay
 
 Play a logged session back through the same dashboard:
 
 ```bash
-python3 replay.py                          # most recent session
-python3 replay.py logs/session_X.parquet   # a specific file
+.venv/bin/python replay.py                        # most recent session
+.venv/bin/python replay.py logs/saved_X.parquet   # a specific file
 ```
 
 Open <http://localhost:8000>; a control bar appears with play/pause, a seek
@@ -55,7 +72,8 @@ replay exactly as they appeared live.
 ## Lap review (saved-session analysis)
 
 Open <http://localhost:8000/review.html> (linked from the dashboard header)
-while the server is running to browse saved sessions lap by lap:
+while the server is running to browse sessions lap by lap, including the one being
+recorded:
 
 - **Lap table** — time, S1/S2/S3 (session bests in purple), lockup count, max
   speed; incomplete laps shown dashed. Click a row to inspect that lap.
@@ -66,8 +84,19 @@ while the server is running to browse saved sessions lap by lap:
   location, plus a zone/frame count.
 - Deep-link a lap with `review.html?lap=N`.
 
-Data comes from `/api/sessions`, `/api/laps`, and `/api/lapdata` (served by
-[review_api.py](review_api.py) from the Parquet files in `logs/`).
+Driving you undid with a flashback is left out.
+
+## Capture and play back the game
+
+Save the game's raw packets once, then use them for testing without driving again:
+
+```bash
+.venv/bin/python capture.py record                # drive, then press Ctrl-C
+.venv/bin/python capture.py play captures/X.gz    # with server.py running
+```
+
+Stop `server.py` while recording a capture, because only one program can listen to the
+game. Add `--speed 4` to play it back faster.
 
 ## Sector colors (purple / green / yellow)
 
@@ -108,12 +137,29 @@ menus send nothing.
 
 ## Files
 
-| File                  | Purpose                                            |
-| --------------------- | -------------------------------------------------- |
-| `server.py`           | UDP receiver, packet decoders, WebSocket + HTTP server |
-| `static/index.html`   | dashboard layout and styling                       |
-| `static/dashboard.js` | WebSocket client, gauges, minimap rendering        |
-| `main.py`             | original minimal byte-count listener (sanity check) |
+| File | Purpose |
+| --- | --- |
+| `server.py`, `replay.py`, `capture.py` | the commands |
+| `f1telemetry/packets.py` | raw packets to values |
+| `f1telemetry/receiver.py` | receives packets and groups them into frames |
+| `f1telemetry/recorder.py` | records to SQLite, and decides when a recording starts and ends |
+| `f1telemetry/converter.py` | turns finished recordings into Parquet |
+| `f1telemetry/recordings.py` | lists and loads recordings |
+| `f1telemetry/columns.py` | the list of recorded columns |
+| `f1telemetry/analysis/` | lap times, sectors, lockups |
+| `f1telemetry/live.py`, `web.py` | live feed, pages and lap review data |
+| `f1telemetry/app.py`, `startup.py` | starting, connecting and stopping everything |
+| `static/` | the dashboard and lap review pages |
+
+## Tests
+
+```bash
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest
+.venv/bin/python tests/soak.py    # race-sized load test, about a minute
+```
+
+The tests use made-up packets. The app has not been tested against the real game yet.
 
 ## Ports
 
