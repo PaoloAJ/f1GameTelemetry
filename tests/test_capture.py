@@ -72,6 +72,17 @@ def test_record_saves_every_type_and_counts_them(tmp_path):
     assert "901 packets" in out and "Participants 1" in out and "LapData 150" in out
 
 
+def test_record_warns_about_the_wrong_format_and_still_saves(tmp_path):
+    file, out = capture(tmp_path, [[game.packet(game.LAP, fmt=2024)]] * 5)
+    assert out.count("game is sending the 2024 format, set UDP Format to 2025") == 1
+    assert len(list(capture_file.read_packets(file))) == 5
+
+
+def test_record_does_not_warn_about_the_right_format(tmp_path):
+    _, out = capture(tmp_path, game.drive(1))
+    assert "format" not in out
+
+
 def test_record_survives_a_forced_kill(tmp_path):
     port = spare_ports()[0]
     p = command("record", "--port", port, "--out-dir", tmp_path)
