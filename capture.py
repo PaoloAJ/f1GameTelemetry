@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from f1telemetry import capture_file, packets
-from f1telemetry.receiver import BUFFER_BYTES
+from f1telemetry.receiver import BUFFER_BYTES, FORMAT
 
 CAPTURE_DIR = Path(__file__).resolve().parent / "captures"
 PACKET_TYPES = [
@@ -41,6 +41,7 @@ class Recording:
         self.folder = folder
         self.path = self.writer = None
         self.counts = Counter()
+        self.warned = False
 
     def add(self, data):
         now = time.monotonic()
@@ -52,11 +53,22 @@ class Recording:
                 capture_file.CaptureWriter(self.path), now, now
         self.writer.add(now - self.start, data)
         self.counts[type_name(data)] += 1
+        self.check_format(data)
         if now - self.flushed >= 1:
             self.writer.flush()
             self.flushed = now
             print(f"{self.writer.count:,} packets, {now - self.start:.0f} seconds",
                   end="\r", flush=True)
+
+    def check_format(self, data):
+        """Say so at once, not after a whole drive the app cannot use."""
+        if self.warned or len(data) < packets.HEADER_SIZE:
+            return
+        sent = packets.decode_header(data).packet_format
+        if sent != FORMAT:
+            self.warned = True
+            print(f"\nThe app cannot use this: game is sending the {sent} format, "
+                  f"set UDP Format to {FORMAT}", flush=True)
 
     def finish(self):
         if self.writer is None:
